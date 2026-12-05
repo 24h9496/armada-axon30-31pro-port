@@ -1,0 +1,243 @@
+From: a31 port <port@a31.local>
+Subject: [PATCH] arm64: boot from a mainline DT compiled into the kernel
+
+The stock Qualcomm ABL on the ZTE Axon 30 Pro (SM8350/Lahaina) only boots the
+downstream Android device tree from vendor_boot with its DTBO overlays applied.
+That tree uses vendor bindings mainline does not implement, so the panel, the
+display clock controller and the regulators never probe and the device has no
+display.
+
+Keep the bootloader's tree, then swap in a mainline tree compiled into the
+image and carry over /chosen and /memory.  The swap is gated on the bootloader's
+root compatible, so a kernel built with this option still boots every other
+board from its own device tree, and the Gunyah watchdog poke is only issued on
+the boards that take the swap.
+
+Signed-off-by: a31 port <port@a31.local>
+---
+diff --git a/arch/arm64/kernel/a31-builtin-dtb.S b/arch/arm64/kernel/a31-builtin-dtb.S
+new file mode 100644
+--- /dev/null
++++ b/arch/arm64/kernel/a31-builtin-dtb.S
+@@ -0,0 +1,17 @@
++/* SPDX-License-Identifier: GPL-2.0-only */
++/*
++ * Mainline device tree compiled into the kernel image.
++ *
++ * The stock Qualcomm ABL on several phones can only boot the downstream
++ * Android device tree it carries in vendor_boot, plus its own DTBO overlays.
++ * Mainline cannot consume that tree, so the bootloader is left with it and
++ * arch/arm64/kernel/setup.c swaps in this one, keeping only the properties the
++ * bootloader owns (/chosen and /memory).
++ */
++	.section .rodata, "a"
++	.balign 8
++	.global __a31_dtb_start
++__a31_dtb_start:
++	.incbin CONFIG_ARM64_A31_BUILTIN_DTB_PATH
++	.global __a31_dtb_end
++__a31_dtb_end:
+diff --git a/arch/arm64/Kconfig b/arch/arm64/Kconfig
+--- a/arch/arm64/Kconfig
++++ b/arch/arm64/Kconfig
+@@ -2510,6 +2510,23 @@
+ 	  However, even with this option, the resultant kernel should
+ 	  continue to boot on existing non-UEFI platforms.
+ 
++config ARM64_A31_BUILTIN_DTB
++	bool "Boot with a mainline device tree compiled into the kernel"
++	help
++	  Some Qualcomm phones can only boot the downstream Android device tree
++	  their bootloader ships, and its DTBO overlays describe bindings mainline
++	  does not implement.  With this enabled the kernel keeps the bootloader's
++	  tree, takes over only /chosen and /memory from it, and then boots from the
++	  mainline tree at ARM64_A31_BUILTIN_DTB_PATH.
++
++	  The takeover is limited to the boards listed in setup.c, so one kernel
++	  built this way still boots every other board from its own device tree.
++
++config ARM64_A31_BUILTIN_DTB_PATH
++	string "Path to the built-in DTB"
++	default "arch/arm64/boot/dts/qcom/sm8350-zte-axon30pro.dtb"
++	depends on ARM64_A31_BUILTIN_DTB
++
+ endmenu # "Boot options"
+ 
+ menu "Power management options"
+diff --git a/arch/arm64/kernel/Makefile b/arch/arm64/kernel/Makefile
+--- a/arch/arm64/kernel/Makefile
++++ b/arch/arm64/kernel/Makefile
+@@ -87,3 +87,5 @@
+ 
+ # for cleaning
+ subdir- += vdso vdso32
++
++obj-$(CONFIG_ARM64_A31_BUILTIN_DTB)	+= a31-builtin-dtb.o
+diff --git a/arch/arm64/kernel/setup.c b/arch/arm64/kernel/setup.c
+--- a/arch/arm64/kernel/setup.c
++++ b/arch/arm64/kernel/setup.c
+@@ -7,6 +7,7 @@
+  */
+ 
+ #include <linux/acpi.h>
++#include <linux/arm-smccc.h>
+ #include <linux/export.h>
+ #include <linux/kernel.h>
+ #include <linux/stddef.h>
+@@ -27,6 +28,7 @@
+ #include <linux/proc_fs.h>
+ #include <linux/memblock.h>
+ #include <linux/of_fdt.h>
++#include <linux/libfdt.h>
+ #include <linux/efi.h>
+ #include <linux/psci.h>
+ #include <linux/sched/task.h>
+@@ -167,6 +169,117 @@
+ 		pr_warn("Large number of MPIDR hash buckets detected\n");
+ }
+ 
++#ifdef CONFIG_ARM64_A31_BUILTIN_DTB
++/*
++ * Boot from a mainline device tree compiled into the kernel.
++ *
++ * The stock ABL of some Qualcomm phones only boots the downstream Android DT
++ * from vendor_boot with its own DTBO overlays applied.  That tree describes
++ * vendor bindings (downstream mdss, panel clocks, regulators) which mainline
++ * does not implement, so the board comes up with no working display.  Refusing
++ * the bootloader's tree is not an option: it also owns the initrd pointer and
++ * the memory map.
++ *
++ * Instead the bootloader keeps its tree and the kernel swaps in the built-in
++ * mainline tree, carrying over /chosen (bootargs, initrd, KASLR/rng seeds) and
++ * the /memory banks.  Every other board keeps the tree it was booted with,
++ * because the swap is gated on a downstream-compatible root node below.
++ */
++static const char * const a31_boot_dt_compat[] = {
++	"qcom,lahaina",
++};
++
++static bool a31_have_builtin;
++
++extern const u8 __a31_dtb_start[];
++static u8 a31_fdt[SZ_1M] __aligned(SZ_4K);
++
++static const char * const a31_chosen_props[] = {
++	"bootargs", "linux,initrd-start", "linux,initrd-end", "kaslr-seed", "rng-seed",
++};
++
++/*
++ * True when the bootloader's root node is a downstream tree we have to replace.
++ * A root node that already advertises a mainline board compatible is left
++ * untouched, so an image that also ships the DTB in the boot image keeps
++ * working.
++ */
++static bool __init a31_boot_dt_is_downstream(const void *boot)
++{
++	const char *compat;
++	int len, i;
++	size_t j;
++
++	if (fdt_path_offset(boot, "/") < 0)
++		return false;
++
++	compat = fdt_getprop(boot, 0, "compatible", &len);
++	if (!compat || len <= 0)
++		return false;
++
++	for (i = 0; i < len; i += strlen(compat + i) + 1) {
++		for (j = 0; j < ARRAY_SIZE(a31_boot_dt_compat); j++)
++			if (!strcmp(compat + i, a31_boot_dt_compat[j]))
++				return true;
++	}
++
++	return false;
++}
++
++static void * __init a31_builtin_fdt(const void *boot)
++{
++	int bc, oc, bm, om, len, i;
++	const void *p;
++
++	if (fdt_open_into(__a31_dtb_start, a31_fdt, sizeof(a31_fdt)))
++		return NULL;
++
++	bc = fdt_path_offset(boot, "/chosen");
++	oc = fdt_path_offset(a31_fdt, "/chosen");
++	if (oc < 0)
++		oc = fdt_add_subnode(a31_fdt, 0, "chosen");
++	if (bc >= 0 && oc >= 0) {
++		for (i = 0; i < ARRAY_SIZE(a31_chosen_props); i++) {
++			p = fdt_getprop(boot, bc, a31_chosen_props[i], &len);
++			if (p)
++				fdt_setprop(a31_fdt, oc, a31_chosen_props[i], p, len);
++		}
++	}
++
++	bm = fdt_path_offset(boot, "/memory");
++	om = fdt_path_offset(a31_fdt, "/memory");
++	if (bm >= 0 && om >= 0) {
++		p = fdt_getprop(boot, bm, "reg", &len);
++		if (p)
++			fdt_setprop(a31_fdt, om, "reg", p, len);
++	}
++
++	return a31_fdt;
++}
++
++/*
++ * The Gunyah/Haven hypervisor watchdog resets these phones about ten seconds
++ * after handoff unless it is pinged.  Only relevant on the boards above, so it
++ * is issued once, and only when the built-in tree was actually taken over.
++ */
++static int __init a31_gunyah_wdt_disable(void)
++{
++	struct arm_smccc_res res;
++
++	if (!a31_have_builtin)
++		return 0;
++
++	arm_smccc_1_1_smc(ARM_SMCCC_CALL_VAL(ARM_SMCCC_FAST_CALL,
++					     ARM_SMCCC_SMC_32,
++					     ARM_SMCCC_OWNER_VENDOR_HYP,
++					     0x0005),
++			  BIT(1), 0, &res);
++	pr_info("a31: gunyah wdt disable -> %ld\n", (long)res.a0);
++	return 0;
++}
++early_initcall(a31_gunyah_wdt_disable);
++#endif
++
+ static void __init setup_machine_fdt(phys_addr_t dt_phys)
+ {
+ 	int size = 0;
+@@ -175,6 +288,18 @@
+ 
+ 	if (dt_virt)
+ 		memblock_reserve(dt_phys, size);
++
++#ifdef CONFIG_ARM64_A31_BUILTIN_DTB
++	if (dt_virt && a31_boot_dt_is_downstream(dt_virt)) {
++		void *b = a31_builtin_fdt(dt_virt);
++
++		if (b) {
++			dt_virt = b;
++			dt_phys = __pa_symbol(b);
++			a31_have_builtin = true;
++		}
++	}
++#endif
+ 
+ 	/*
+ 	 * dt_virt is a fixmap address, hence __pa(dt_virt) can't be used.
+@@ -197,7 +322,10 @@
+ 	}
+ 
+ 	/* Early fixups are done, map the FDT as read-only now */
+-	fixmap_remap_fdt(dt_phys, &size, PAGE_KERNEL_RO);
++#ifdef CONFIG_ARM64_A31_BUILTIN_DTB
++	if (!a31_have_builtin)
++#endif
++		fixmap_remap_fdt(dt_phys, &size, PAGE_KERNEL_RO);
+ 
+ 	name = of_flat_dt_get_machine_name();
+ 	if (!name)

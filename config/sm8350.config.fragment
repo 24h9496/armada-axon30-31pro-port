@@ -1,0 +1,21 @@
+# ============== SM8350 (ZTE Axon 30 Pro) ==============
+# Display clocks have no SM8350 driver of their own: dispcc-sm8250.c matches
+# "qcom,sm8350-dispcc" and SM_DISPCC_8250 is already =y above.
+# gpucc is =m in defconfig; with DRM_MSM=y the GPU's power domain has to be
+# there before the DRM device probes, so force everything DRM_MSM touches =y.
+CONFIG_SM_GPUCC_8350=y
+CONFIG_SM_VIDEOCC_8350=y
+CONFIG_PINCTRL_SM8350=y
+CONFIG_INTERCONNECT_QCOM_SM8350=y
+
+CONFIG_DRM_PANEL_ZTE_RM692E1=y            # Visionox RM692E1, this panel
+CONFIG_TOUCHSCREEN_GOODIX=y               # Goodix GT9897 on i2c-gpio
+CONFIG_BATTERY_QCOM_BATTMGR=m             # charge state comes from the ADSP
+CONFIG_BT_QCA=m                           # WCN6855 Bluetooth
+
+# Boot from the mainline DT compiled into the kernel: the stock ABL only boots
+# its downstream Android tree, which mainline cannot use.  The takeover is
+# gated on the bootloader's root compatible, so the same kernel still boots
+# every other board from its own device tree (see the arm64 patch).
+CONFIG_ARM64_A31_BUILTIN_DTB=y
+CONFIG_ARM64_A31_BUILTIN_DTB_PATH="arch/arm64/boot/dts/qcom/sm8350-zte-axon30pro.dtb"

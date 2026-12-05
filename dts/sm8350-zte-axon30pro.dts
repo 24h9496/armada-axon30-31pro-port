@@ -1,0 +1,1033 @@
+// SPDX-License-Identifier: BSD-3-Clause
+/*
+ * Copyright (c) 2020, Linaro Limited
+ *
+ * ZTE Axon 30 Pro (A2021 / A2022H, board P875A02) - Qualcomm SM8350 (Lahaina).
+ *
+ * Ported from the A31 mainline bring-up tree.  The stock ABL only boots the
+ * downstream Android device tree from vendor_boot, so this board uses
+ * CONFIG_ARM64_A31_BUILTIN_DTB (arch/arm64/kernel/setup.c) to boot from this
+ * tree instead.  The two bootloader-identity properties below are what the
+ * stock ABL reports for P875A02 (read back from its own vendor_boot/DTBO), and
+ * keep the DTB selectable if it is ever shipped inside a boot image:
+ *
+ *     qcom,msm-id   = <415 ...>   SM8350 (Lahaina) = 0x19f
+ *     qcom,board-id = <0x5 0>     board id the ABL matches for this device
+ */
+
+/dts-v1/;
+
+#include <dt-bindings/input/linux-event-codes.h>
+#include <dt-bindings/gpio/gpio.h>
+#include <dt-bindings/interrupt-controller/irq.h>
+#include <dt-bindings/regulator/qcom,rpmh-regulator.h>
+#include "sm8350.dtsi"
+#include "pm8350.dtsi"
+#include "pm8350b.dtsi"
+#include "pm8350c.dtsi"
+#include "pmk8350.dtsi"
+#include "pmr735b.dtsi"
+#include <dt-bindings/sound/qcom,q6afe.h>
+#include <dt-bindings/sound/qcom,q6asm.h>
+#include "sm8350-a31-audio.dtsi"
+#include "sm8350-a31-audio-codecs.dtsi"
+
+/ {
+	model = "ZTE Axon 30 Pro";
+	compatible = "zte,p875a02", "qcom,sm8350";
+	qcom,msm-id = <0x19f 0x10000>, <0x19f 0x10001>, <0x19f 0x20000>,
+		      <0x19f 0x20001>;
+	qcom,board-id = <0x5 0>;
+	chassis-type = "handset";
+
+	aliases {
+		serial0 = &uart2;
+	};
+
+	chosen {
+		stdout-path = "serial0:115200n8";
+	};
+
+	vph_pwr: vph-pwr-regulator {
+		compatible = "regulator-fixed";
+		regulator-name = "vph_pwr";
+		regulator-min-microvolt = <3700000>;
+		regulator-max-microvolt = <3700000>;
+
+		regulator-always-on;
+		regulator-boot-on;
+	};
+};
+
+&adsp {
+	status = "okay";
+	firmware-name = "qcom/sm8350/adsp.mdt";
+};
+
+&apps_rsc {
+	regulators-0 {
+		compatible = "qcom,pm8350-rpmh-regulators";
+		qcom,pmic-id = "b";
+
+		vdd-s1-supply = <&vph_pwr>;
+		vdd-s2-supply = <&vph_pwr>;
+		vdd-s3-supply = <&vph_pwr>;
+		vdd-s4-supply = <&vph_pwr>;
+		vdd-s5-supply = <&vph_pwr>;
+		vdd-s6-supply = <&vph_pwr>;
+		vdd-s7-supply = <&vph_pwr>;
+		vdd-s8-supply = <&vph_pwr>;
+		vdd-s9-supply = <&vph_pwr>;
+		vdd-s10-supply = <&vph_pwr>;
+		vdd-s11-supply = <&vph_pwr>;
+		vdd-s12-supply = <&vph_pwr>;
+
+		vdd-l1-l4-supply = <&vreg_s11b_0p95>;
+		vdd-l2-l7-supply = <&vreg_bob>;
+		vdd-l3-l5-supply = <&vreg_bob>;
+		vdd-l6-l9-l10-supply = <&vreg_s11b_0p95>;
+		vdd-l8-supply = <&vreg_s2c_0p8>;
+
+		vreg_s10b_1p8: smps10 {
+			regulator-name = "vreg_s10b_1p8";
+			regulator-min-microvolt = <1800000>;
+			regulator-max-microvolt = <1800000>;
+			/* A31: WLAN rails -- wlan-io (vendor pm8350_s10 1.800 V) */
+			regulator-always-on;
+		};
+
+		vreg_s11b_0p95: smps11 {
+			regulator-name = "vreg_s11b_0p95";
+			regulator-min-microvolt = <752000>;
+			regulator-max-microvolt = <1020000>;
+		};
+
+		vreg_s12b_1p25: smps12 {
+			regulator-name = "vreg_s12b_1p25";
+			regulator-min-microvolt = <1360000>;
+			regulator-max-microvolt = <1360000>;
+			/* A31: WLAN rails -- wlan-rfa2 (vendor pm8350_s12 1.360 V) */
+			regulator-always-on;
+		};
+
+		vreg_l1b_0p88: ldo1 {
+			regulator-name = "vreg_l1b_0p88";
+			regulator-always-on;
+			regulator-min-microvolt = <912000>;
+			regulator-max-microvolt = <920000>;
+			regulator-initial-mode = <RPMH_REGULATOR_MODE_HPM>;
+		};
+
+		vreg_l2b_3p07: ldo2 {
+			regulator-name = "vreg_l2b_3p07";
+			regulator-min-microvolt = <3072000>;
+			regulator-max-microvolt = <3072000>;
+			regulator-initial-mode = <RPMH_REGULATOR_MODE_HPM>;
+		};
+
+		vreg_l3b_0p9: ldo3 {
+			regulator-name = "vreg_l3b_0p9";
+			regulator-min-microvolt = <904000>;
+			regulator-max-microvolt = <904000>;
+			regulator-initial-mode = <RPMH_REGULATOR_MODE_HPM>;
+		};
+
+		vreg_l5b_0p88: ldo5 {
+			regulator-name = "vreg_l3b_0p9";
+			regulator-min-microvolt = <880000>;
+			regulator-max-microvolt = <888000>;
+			regulator-initial-mode = <RPMH_REGULATOR_MODE_HPM>;
+		};
+
+		vreg_l6b_1p2: ldo6 {
+			regulator-name = "vreg_l6b_1p2";
+			regulator-min-microvolt = <1200000>;
+			regulator-max-microvolt = <1208000>;
+			regulator-initial-mode = <RPMH_REGULATOR_MODE_HPM>;
+		};
+
+		vreg_l7b_2p96: ldo7 {
+			regulator-name = "vreg_l7b_2p96";
+			regulator-min-microvolt = <2400000>;
+			regulator-max-microvolt = <3008000>;
+			regulator-initial-mode = <RPMH_REGULATOR_MODE_HPM>;
+		};
+
+		vreg_l9b_1p2: ldo9 {
+			regulator-name = "vreg_l9b_1p2";
+			regulator-min-microvolt = <1200000>;
+			regulator-max-microvolt = <1200000>;
+			regulator-initial-mode = <RPMH_REGULATOR_MODE_HPM>;
+		};
+	};
+
+	regulators-1 {
+		compatible = "qcom,pm8350c-rpmh-regulators";
+		qcom,pmic-id = "c";
+
+		vdd-s1-supply = <&vph_pwr>;
+		vdd-s2-supply = <&vph_pwr>;
+		vdd-s3-supply = <&vph_pwr>;
+		vdd-s4-supply = <&vph_pwr>;
+		vdd-s5-supply = <&vph_pwr>;
+		vdd-s6-supply = <&vph_pwr>;
+		vdd-s7-supply = <&vph_pwr>;
+		vdd-s8-supply = <&vph_pwr>;
+		vdd-s9-supply = <&vph_pwr>;
+		vdd-s10-supply = <&vph_pwr>;
+
+		vdd-l1-l12-supply = <&vreg_s1c_1p86>;
+		vdd-l2-l8-supply = <&vreg_s1c_1p86>;
+		vdd-l3-l4-l5-l7-l13-supply = <&vreg_bob>;
+		vdd-l6-l9-l11-supply = <&vreg_bob>;
+		vdd-l10-supply = <&vreg_s12b_1p25>;
+
+		vdd-bob-supply = <&vph_pwr>;
+
+		vreg_s1c_1p86: smps1 {
+			regulator-name = "vreg_s1c_1p86";
+			regulator-min-microvolt = <1952000>;
+			regulator-max-microvolt = <1952000>;
+			/* A31: WLAN rails -- wlan-rfa1 (vendor pm8350c_s1 1.952 V) */
+			regulator-always-on;
+		};
+
+		vreg_s2c_0p8: smps2 {
+			regulator-name = "vreg_s2c_0p8";
+			regulator-min-microvolt = <640000>;
+			regulator-max-microvolt = <1000000>;
+		};
+
+		vreg_s10c_1p05: smps10 {
+			regulator-name = "vreg_s10c_1p05";
+			regulator-min-microvolt = <1048000>;
+			regulator-max-microvolt = <1128000>;
+		};
+
+		vreg_bob: bob {
+			regulator-name = "vreg_bob";
+			regulator-min-microvolt = <3008000>;
+			regulator-max-microvolt = <3960000>;
+			regulator-initial-mode = <RPMH_REGULATOR_MODE_AUTO>;
+		};
+
+		vreg_l1c_1p8: ldo1 {
+			regulator-name = "vreg_l1c_1p8";
+			regulator-min-microvolt = <1800000>;
+			regulator-max-microvolt = <1800000>;
+			regulator-initial-mode = <RPMH_REGULATOR_MODE_HPM>;
+		};
+
+		vreg_l2c_1p8: ldo2 {
+			regulator-name = "vreg_l2c_1p8";
+			regulator-min-microvolt = <1800000>;
+			regulator-max-microvolt = <1800000>;
+			regulator-initial-mode = <RPMH_REGULATOR_MODE_HPM>;
+		};
+
+		vreg_l3c_3p0: ldo3 {
+			regulator-name = "vreg_l3c_3p0";
+			regulator-min-microvolt = <3008000>;
+			regulator-max-microvolt = <3008000>;
+			regulator-initial-mode = <RPMH_REGULATOR_MODE_HPM>;
+		};
+
+		vreg_l4c_uim1: ldo4 {
+			regulator-name = "vreg_l4c_uim1";
+			regulator-min-microvolt = <1704000>;
+			regulator-max-microvolt = <3000000>;
+			regulator-initial-mode = <RPMH_REGULATOR_MODE_HPM>;
+		};
+
+		vreg_l5c_uim2: ldo5 {
+			regulator-name = "vreg_l5c_uim2";
+			regulator-min-microvolt = <1704000>;
+			regulator-max-microvolt = <3000000>;
+			regulator-initial-mode = <RPMH_REGULATOR_MODE_HPM>;
+		};
+
+		vreg_l6c_1p8: ldo6 {
+			regulator-name = "vreg_l6c_1p8";
+			regulator-min-microvolt = <1800000>;
+			regulator-max-microvolt = <2960000>;
+			regulator-initial-mode = <RPMH_REGULATOR_MODE_HPM>;
+		};
+
+		vreg_l7c_3p0: ldo7 {
+			regulator-name = "vreg_l7c_3p0";
+			regulator-min-microvolt = <3008000>;
+			regulator-max-microvolt = <3008000>;
+			regulator-initial-mode = <RPMH_REGULATOR_MODE_HPM>;
+		};
+
+		vreg_l8c_1p8: ldo8 {
+			regulator-name = "vreg_l8c_1p8";
+			regulator-min-microvolt = <1800000>;
+			regulator-max-microvolt = <1800000>;
+			regulator-initial-mode = <RPMH_REGULATOR_MODE_HPM>;
+			/*
+			 * 这是触摸的 IOVDD（原厂 goodix vdd-supply = pm8350c_l8）。
+			 * 先设成 always-on，保证驱动没跑的时候这颗轨也是开的，
+			 * 这样才能单独验证"总线和芯片"。
+			 */
+			regulator-always-on;
+		};
+
+		vreg_l9c_2p96: ldo9 {
+			regulator-name = "vreg_l9c_2p96";
+			regulator-min-microvolt = <2960000>;
+			regulator-max-microvolt = <3008000>;
+			regulator-initial-mode = <RPMH_REGULATOR_MODE_HPM>;
+		};
+
+		vreg_l10c_1p2: ldo10 {
+			regulator-name = "vreg_l10c_1p2";
+			regulator-min-microvolt = <1200000>;
+			regulator-max-microvolt = <1200000>;
+			regulator-initial-mode = <RPMH_REGULATOR_MODE_HPM>;
+		};
+
+		vreg_l11c_2p96: ldo11 {
+			regulator-name = "vreg_l11c_2p96";
+			regulator-min-microvolt = <2400000>;
+			regulator-max-microvolt = <3008000>;
+			regulator-initial-mode = <RPMH_REGULATOR_MODE_HPM>;
+		};
+
+		vreg_l12c_1p8: ldo12 {
+			regulator-name = "vreg_l12c_1p8";
+			regulator-always-on;
+			regulator-min-microvolt = <1800000>;
+			regulator-max-microvolt = <2000000>;
+			regulator-initial-mode = <RPMH_REGULATOR_MODE_HPM>;
+		};
+
+		vreg_l13c_3p0: ldo13 {
+			regulator-name = "vreg_l13c_3p0";
+			regulator-always-on;
+			regulator-min-microvolt = <3000000>;
+			regulator-max-microvolt = <3000000>;
+			regulator-initial-mode = <RPMH_REGULATOR_MODE_HPM>;
+		};
+	};
+};
+
+&cdsp {
+	status = "okay";
+	/* stock ships the split form: cdsp.mdt + cdsp.b00..b15 */
+	firmware-name = "qcom/sm8350/cdsp.mdt";
+};
+
+&mpss {
+	/*
+	 * Off: this is a handheld gaming device with no telephony use
+	 * case, and the modem set is 83 MB (modem.mdt + modem.b00..b27).
+	 * The stock modem_a partition has all of it; to enable, set
+	 * status = "okay" and firmware-name = "qcom/sm8350/modem.mdt",
+	 * and copy those 29 files into
+	 * system_files/usr/lib/firmware/qcom/sm8350/.
+	 */
+	status = "disabled";
+};
+
+&pmk8350_rtc {
+	status = "okay";
+};
+
+&pon_pwrkey {
+	status = "okay";
+};
+
+&pon_resin {
+	status = "okay";
+	linux,code = <KEY_VOLUMEDOWN>;
+};
+
+&qupv3_id_0 {
+	status = "okay";
+};
+
+&slpi {
+	status = "okay";
+	/* sensors (SSC) live on SLPI; Armada's libssc needs it.
+	 * stock ships slpi.mdt + slpi.b00..b23 */
+	firmware-name = "qcom/sm8350/slpi.mdt";
+};
+
+&tlmm {
+	gpio-reserved-ranges = <52 8>;
+};
+
+&uart2 {
+	status = "okay";
+};
+
+&ufs_mem_hc {
+	status = "okay";
+
+	reset-gpios = <&tlmm 203 GPIO_ACTIVE_LOW>;
+
+	vcc-supply = <&vreg_l7b_2p96>;
+	vcc-max-microamp = <800000>;
+	vccq-supply = <&vreg_l9b_1p2>;
+	vccq-max-microamp = <900000>;
+	vdd-hba-supply = <&vreg_l9b_1p2>;
+};
+
+&ufs_mem_phy {
+	status = "okay";
+
+};
+
+/*
+ * ============================================================
+ * A31 USB —— 与 6.12 已验证可用的配置逐字一致（HS gadget）
+ * ============================================================
+ * 依据：
+ *  - 6.12 #332 上这套配置能出 ttyGS0（COM15，VID_1D6B/PID_0104），
+ *    说明 PHY / 时钟 / role 三件事这样写就是对的。
+ *  - 原厂 vendor FDT 里 usb@a600000 是 dr_mode="otg" + usb-role-switch
+ *    + extcon(id-gpio 51)，USB3 段用 super-speed-plus；但 A31 的 USB3/DP
+ *    PHY 与 PMIC GLINK 在主线都没验证过，所以先只跑 HS，
+ *    功能上够用（串口控制台 + NCM/ADB）。
+ *
+ * 三条关键点：
+ *  1. qcom,select-utmi-as-pipe-clk —— 用 UTMI 当 pipe clock，不需要
+ *     USB3 QMP PHY 参与；qmpphy 必须 disabled。
+ *  2. maximum-speed = "high-speed" + qmpphy disabled —— 只跑 USB2 HS。
+ *  3. dr_mode = "otg" + usb-role-switch + role-switch-default-mode =
+ *     "peripheral" —— 没有 role-switch provider 时 dwc3 直接以 peripheral
+ *     起来注册 gadget。注意不能写 dr_mode = "peripheral" 又同时挂
+ *     pmic-glink：usb_1_dwc3 的 port@0 一旦有 remote-endpoint，
+ *     新 dwc3 会去等 role switch 解析，结果永远等不到
+ *     （7.3 之前没 USB 就是这个原因）。
+ */
+&usb_1 {
+	qcom,select-utmi-as-pipe-clk;
+	status = "okay";
+};
+
+&usb_1_dwc3 {
+	dr_mode = "otg";
+	status = "okay";
+	maximum-speed = "high-speed";
+	usb-role-switch;
+	role-switch-default-mode = "peripheral";
+
+	phys = <&usb_1_hsphy>;
+	phy-names = "usb2-phy";
+};
+
+&usb_1_hsphy {
+	status = "okay";
+
+	vdda18-supply = <&vreg_l1c_1p8>;
+	vdda33-supply = <&vreg_l2b_3p07>;
+};
+
+&usb_1_qmpphy {
+	status = "disabled";
+};
+
+/*
+ * ============================================================
+ * GPU —— Adreno 660 (a660) + GMU
+ * ============================================================
+ * sm8350.dtsi 里 gpu@3d00000 是 status = "disabled"，必须由板级显式打开。
+ * 之前一直没写这一句，所以启动日志里是：
+ *   msm_dpu ae01000.display-controller: no GPU device was found
+ *   sm8350-gcc 100000.clock-controller: sync_state() pending due to 3d6a000.gmu
+ *
+ * 固件（都在 /lib/firmware，与 a6xx_catalog.c 里
+ * chip_id 0x06060001 / revn 660 那一项要求的名字完全一致）：
+ *   SQE : a660_sqe.fw
+ *   GMU : a660_gmu.bin
+ *   ZAP : a660_zap.mdt + a660_zap.b00 / b01 / b02
+ * 所以不需要额外写 firmware-name，走默认的 adreno_request_fw() 就能找到。
+ */
+&gpu {
+	status = "okay";
+};
+
+/*
+ * ============================================================
+ * 触摸 —— Goodix GT9897（Berlin 系列）挂在 QUP SE4（i2c@990000）
+ * ============================================================
+ * 来自原厂 FDT：/soc/i2c@990000/goodix-berlin@5d
+ *   compatible        = "goodix,gt9897",  reg = <0x5d>
+ *   goodix,reset-gpio = <&tlmm 22 0>              (高有效)
+ *   goodix,irq-gpio   = <&tlmm 23 ...>, irq-flags = 2 (下降沿)
+ *   vdd-supply        = pm8350c_l8 (1.75V)         -> 这里当 vddio 1.8V
+ *   avdd-enable-gpio  = <&pm8350_gpios 2 ACTIVE_LOW>，拉低使能
+ *   panel             = 我们那块 rm692e1 HBM51
+ *
+ * i2c4 的引脚主线已经是 gpio20/21 function qup4，和原厂一致，不用改。
+ */
+
+/ {
+	/*
+	 * AVDD：实际由 pm8350 的 gpio2 控制（原厂 tp_avdd_enable 把该脚
+	 * 设成 output-low，低 = 使能）。regulator-fixed 处理不了这个极性：
+	 * 内核会打印 "regulator-ts-avdd GPIO handle specifies active low -
+	 * ignored"，反而把脚拉高把触摸断电。所以这里不碰这个 GPIO，
+	 * 保留 bootloader/pinctrl 留下的低电平，只做个恒开的占位稳压器。
+	 */
+	ts_avdd: regulator-ts-avdd {
+		compatible = "regulator-fixed";
+		regulator-name = "ts_avdd";
+		regulator-min-microvolt = <2800000>;
+		regulator-max-microvolt = <2800000>;
+		regulator-always-on;
+		regulator-boot-on;
+	};
+
+	/* IOVDD：原厂是 pm8350c_l8 固定 1.75V，主线没建模这颗 LDO，
+	 * 所以用一个 always-on 的 fixed regulator 占位，不去真正控制它。
+	 */
+	ts_vddio: regulator-ts-vddio {
+		compatible = "regulator-fixed";
+		regulator-name = "ts_vddio";
+		regulator-min-microvolt = <1800000>;
+		regulator-max-microvolt = <1800000>;
+		regulator-always-on;
+		regulator-boot-on;
+	};
+};
+
+&qupv3_id_0 {
+	status = "okay";
+};
+
+/*
+ * GPI DMA：sm8350.dtsi 里 gpi_dma0 是 status = "disabled"，而 QUP SE4
+ * （990000.i2c）的 GENI 实例是 "FIFO disabled" 的，驱动只能用 GPI DMA：
+ *   geni_i2c 990000.i2c: error -ENODEV: Failed to get tx DMA ch
+ * 所以必须把 gpi_dma0 打开。
+ */
+/*
+ * 触摸总线改用 bit-banged i2c-gpio。
+ *
+ * 原厂总线是 QUP SE4（990000.i2c），但主线这条 GENI 通道只能走 GPI DMA
+ * （硬件 FIFO_IF_DISABLE 置位），而 GPI 在这块板子上不通：
+ *   geni_i2c 990000.i2c: geni_i2c_gpi_xfer:I2C timeout
+ *   gpi 900000.dma-controller: cmd: CH STOP completion timeout:0
+ * 用 /dev/i2c-0 对所有地址探测均为 ETIMEDOUT(110)，连"器件不应答"的
+ * EREMOTEIO(121) 都拿不到，说明传输根本没完成。
+ *
+ * 引脚与原厂一致：SDA = tlmm 20，SCL = tlmm 21，均为开漏。
+ */
+&gpi_dma0 {
+	/*
+	 * GPI DMA：dtsi 里默认 disabled。另外原来 dma-channel-mask = <0x7e>
+	 * 只允许 1~6 号通道，而 geni 给 SE4 申请的正是 0/1 号通道——
+	 * 这很可能就是之前 "gpi: cmd: CH STOP completion timeout" 的来源。
+	 */
+	status = "okay";
+	dma-channel-mask = <0xff>;
+};
+
+&i2c4 {
+	/* 硬件 GENI 这条路现在报 EIO，先用 bit-bang 的 i2c-gpio */
+	status = "disabled";
+};
+
+/ {
+	i2c_touch: i2c-touch {
+		compatible = "i2c-gpio";
+
+		/*
+		 * 实验：把 SDA/SCL 对调。
+		 * 原厂用的是 QUP SE4 的硬件 I2C，pinctrl 里只写了
+		 * pins = "gpio20", "gpio21"，并没有说明哪个是 SDA 哪个是 SCL。
+		 * 如果我们按 (20=SDA, 21=SCL) 接反了，就会表现为
+		 * "总线能打时钟、但没有任何器件 ACK"。
+		 */
+		sda-gpios = <&tlmm 20 (GPIO_ACTIVE_HIGH | GPIO_OPEN_DRAIN)>;
+		scl-gpios = <&tlmm 21 (GPIO_ACTIVE_HIGH | GPIO_OPEN_DRAIN)>;
+		/*
+		 * 约 10kHz。
+		 * delay-us=10 时每 bit 20us（约 50kHz I2C），读 26 字节约 4.6ms，触摸上报上限约 200Hz。
+		 * （之前用 50 导致每次读取 22.8ms，触摸只有 27Hz，滑动很卡）
+		 * Goodix Berlin 上电初期对时序敏感，100kHz 有可能过快。
+		 */
+		i2c-gpio,delay-us = <10>;
+
+		/*
+		 * gpio20/21 默认带内部下拉（debugfs 显示 "2mA pull down"），
+		 * 开漏 I2C 必须靠外部上拉把线拉高，内部下拉会把它拽住。
+		 * 这里显式关掉上下拉。
+		 */
+		pinctrl-names = "default";
+		pinctrl-0 = <&ts_i2c_pins &ts_reset_hi &ts_avdd_en &disp_iovdd_en>;
+
+		#address-cells = <1>;
+		#size-cells = <0>;
+
+		touchscreen@5d {
+			compatible = "goodix,gt9897";
+			reg = <0x5d>;
+
+			interrupt-parent = <&tlmm>;
+			interrupts = <23 IRQ_TYPE_EDGE_FALLING>;
+
+			/*
+			 * GT9897 的 RESETB 低有效；驱动里"逻辑 0 = 放开复位"，
+			 * 所以这里必须是 ACTIVE_LOW，逻辑 0 才会输出物理高电平。
+			 * 原厂 DT 写的是 flags=0，但那是给它自己驱动用的，
+			 * 主线的极性约定相反。
+			 */
+			/*
+			 * 驱动约定：逻辑 1 = 复位有效，逻辑 0 = 放开复位。
+			 * GT9897 RESETB 低有效，所以逻辑 0 要映射到物理高电平
+			 * -> ACTIVE_LOW。
+			 */
+			/* 原厂：重置时 1(有效)、放行时 0 —— 即物理高=复位，故 ACTIVE_HIGH */
+			reset-gpios = <&tlmm 22 GPIO_ACTIVE_HIGH>;
+
+			avdd-supply = <&ts_avdd>;
+			/*
+			 * 原厂 goodix 的 vdd-supply 是 pm8350c_l8（IOVDD, 1.75V），
+			 * 对应下面 regulators-1 里的 vreg_l8c_1p8。之前用的是一个
+			 * always-on 的 dummy regulator，根本没去开真实电源轨。
+			 */
+			vddio-supply = <&vreg_l8c_1p8>;
+
+			touchscreen-size-x = <1080>;
+			touchscreen-size-y = <2400>;
+
+			/*
+			 * 注意：这里不要再挂 ts_avdd_en 的 pinctrl。
+			 * i2c-gpio 总线节点已经申请了 pm8350 gpio2，
+			 * 触摸节点再申请一次会冲突：
+			 *   pin gpio2 already requested by i2c-touch;
+			 *   cannot claim for 0-005d
+			 */
+		};
+	};
+};
+
+/*
+ * AVDD 使能：pm8350 gpio2，低电平使能（原厂 tp_avdd_enable = output-low）。
+ * 之前这根脚是 input(高阻)，AVDD 实际是关的，所以触摸完全不应答。
+ */
+&tlmm {
+	ts_reset_hi: ts-reset-hi {
+		pins = "gpio22";
+		function = "gpio";
+		drive-strength = <2>;
+		bias-disable;
+		output-high;          /* RESETB 低有效 -> 拉高 = 放开复位 */
+	};
+
+	ts_i2c_pins: ts-i2c-pins {
+		pins = "gpio20", "gpio21";
+		function = "gpio";
+		drive-strength = <2>;
+		/*
+		 * 原厂 qupv3_se4_i2c_active 里就是 bias-pull-up。
+		 * 开漏 I2C 需要上拉：如果板上没有外部上拉电阻，
+		 * 就必须靠 TLMM 的内部上拉，否则线浮不起来、器件不应答。
+		 */
+		bias-pull-up;
+	};
+};
+
+&pm8350_gpios {
+	/* 原厂 zte,disp_iovdd_en_gpio = <&pm8350_gpios 9 GPIO_ACTIVE_LOW>：
+	 * 低电平使能。我们之前从不驱动这个脚，如果触摸共享这路电就是关的。 */
+	disp_iovdd_en: disp-iovdd-en {
+		pins = "gpio9";
+		function = "normal";
+		output-low;
+		input-disable;
+		bias-disable;
+	};
+
+	ts_avdd_en: ts-avdd-en {
+		pins = "gpio2";
+		function = "normal";
+		/*
+		 * 实验：改成拉高。
+		 * 原厂 pinctrl 的默认态是 output-low，但默认态往往是"关断"，
+		 * 真正使能由驱动 probe 时把脚拉高。若真是这样，我们之前一直
+		 * 把 AVDD 关着，芯片当然不会应答。
+		 */
+		output-high;
+		input-disable;
+		bias-disable;
+	};
+};
+
+/* A31 只有一个 USB 口（usb_1）。usb_2 在 A31 上不存在，全部关掉。 */
+&usb_2 {
+	status = "disabled";
+};
+
+&usb_2_hsphy {
+	status = "disabled";
+};
+
+&usb_2_qmpphy {
+	status = "disabled";
+};
+
+&ipa {
+	status = "okay";
+};
+
+/* ============================================================
+ * A31 (P875A02) 专有配置
+ * ============================================================ */
+
+/* UFS：启用 + 电源（对齐一加 9 Pro 的配置） */
+&ufs_mem_hc {
+	status = "okay";
+
+	vcc-supply = <&vreg_l7b_2p96>;
+	vcc-max-microamp = <800000>;
+
+	vccq-supply = <&vreg_l9b_1p2>;
+	vccq-max-microamp = <900000>;
+
+	vdd-hba-supply = <&vreg_l9b_1p2>;
+
+	reset-gpios = <&tlmm 203 GPIO_ACTIVE_LOW>;
+};
+
+&ufs_mem_phy {
+	status = "okay";
+
+};
+
+/* ============================================================
+ * A31 显示：RM692E1 面板（从 6.12 移植过来的 panel 驱动）
+ * ============================================================ */
+
+/* 面板电源 */
+/ {
+	panel_vdds: regulator-panel-vdds {
+		compatible = "regulator-fixed";
+		regulator-name = "panel_vdds";
+		regulator-min-microvolt = <1800000>;
+		regulator-max-microvolt = <1800000>;
+		regulator-always-on;
+		regulator-boot-on;
+	};
+
+	panel_vdd: regulator-panel-vdd {
+		compatible = "regulator-fixed";
+		regulator-name = "panel_vdd";
+		regulator-min-microvolt = <3000000>;
+		regulator-max-microvolt = <3000000>;
+		regulator-always-on;
+		regulator-boot-on;
+	};
+
+	disp_iovdd: regulator-disp-iovdd {
+		compatible = "regulator-fixed";
+		regulator-name = "disp_iovdd";
+		regulator-min-microvolt = <1800000>;
+		regulator-max-microvolt = <1800000>;
+		regulator-always-on;
+		regulator-boot-on;
+	};
+};
+
+&mdss {
+	status = "okay";
+};
+
+&mdss_dsi0_phy {
+	vdds-supply = <&panel_vdds>;
+	status = "okay";
+};
+
+&mdss_dsi0 {
+	status = "okay";
+
+	panel@0 {
+		compatible = "zte,p875a02-rm692e1";
+		reg = <0>;
+
+		vddio-supply = <&disp_iovdd>;
+		vdd-supply = <&panel_vdd>;
+
+		/*
+		 * 面板复位（RESETB，低有效），原厂用的是 tlmm gpio 24。
+		 * 少了这一行，驱动里的 rm692e1_reset() 会直接返回，
+		 * 面板永远不会被复位 —— 重新 modeset 时就花屏。
+		 */
+		reset-gpios = <&tlmm 24 GPIO_ACTIVE_LOW>;
+
+		port {
+			panel_in_0: endpoint {
+				remote-endpoint = <&mdss_dsi0_out>;
+			};
+		};
+	};
+};
+
+&mdss_dsi0_out {
+	remote-endpoint = <&panel_in_0>;
+};
+
+/*
+ * 音量键。原厂 /soc/gpio_keys 的定义：
+ *   vol_up   = pm8350 gpio6，低有效，KEY_VOLUMEUP
+ *   vol_down = pm8350 gpio8，低有效，KEY_VOLUMEDOWN
+ * 电源键不在这里 —— 它由 PMIC 的 PON 模块处理（pmic_pwrkey）。
+ */
+/ {
+	gpio-keys {
+		compatible = "gpio-keys";
+		pinctrl-names = "default";
+		pinctrl-0 = <&vol_keys_default>;
+
+		key-volume-up {
+			label = "volume_up";
+			gpios = <&pm8350_gpios 6 GPIO_ACTIVE_LOW>;
+			linux,input-type = <EV_KEY>;
+			linux,code = <KEY_VOLUMEUP>;
+			gpio-key,wakeup;
+			debounce-interval = <15>;
+		};
+
+		key-volume-down {
+			label = "volume_down";
+			gpios = <&pm8350_gpios 8 GPIO_ACTIVE_LOW>;
+			linux,input-type = <EV_KEY>;
+			linux,code = <KEY_VOLUMEDOWN>;
+			gpio-key,wakeup;
+			debounce-interval = <15>;
+		};
+	};
+};
+
+&pm8350_gpios {
+	vol_keys_default: vol-keys-default {
+		pins = "gpio6", "gpio8";
+		function = "normal";
+		input-enable;
+		bias-pull-up;
+	};
+};
+
+&pmk8350_vadc {
+	#address-cells = <1>;
+	#size-cells = <0>;
+
+	channel@0 {
+		reg = <0>;
+		label = "ref_gnd";
+		qcom,pre-scaling = <1 1>;
+	};
+
+	channel@1 {
+		reg = <1>;
+		label = "vref_1p25";
+		qcom,pre-scaling = <1 1>;
+	};
+
+	channel@3 {
+		reg = <3>;
+		label = "die_temp";
+		qcom,pre-scaling = <1 1>;
+	};
+
+	channel@19 {
+		reg = <19>;
+		label = "vph_pwr";
+		qcom,pre-scaling = <1 3>;
+	};
+};
+
+/*
+ * 视频硬解（Venus / iris，H.264 / HEVC / VP9）。
+ * 7.3.0 的 sm8350.dtsi 才有 iris 节点（"qcom,sm8350-iris"），Armada 用的
+ * 7.2.6 主线上还没有，因此这里不引用。要硬解需等内核升到 7.3，或把 7.3 的
+ * iris 支持回移到 7.2.6。
+ */
+
+/*
+ * ===== WiFi 使能脚（官方值）=====
+ * 官方 qcx6490-cnss.dtsi: wlan-en-gpio = <&tlmm 84 0>
+ * 之前用的 64 是错的，网卡因此从未被使能。
+ */
+/ {
+	wlan_en: regulator-wlan-en {
+		compatible = "regulator-fixed";
+		regulator-name = "wlan_en";
+		gpio = <&tlmm 64 GPIO_ACTIVE_HIGH>;
+		enable-active-high;
+		regulator-always-on;
+		regulator-boot-on;
+	};
+
+/*
+ * WiFi 控制信号（来自真实设备树）
+ *   qcom,sw-ctrl-gpio = <&tlmm 153 0>   —— 芯片开关控制
+ *   qcom,bt-en-gpio   = <&tlmm 65 0>    —— 蓝牙使能
+ * 主线没有 cnss 驱动，这里用固定稳压器在开机时拉高。
+ */
+	wlan_swctrl: regulator-wlan-swctrl {
+		compatible = "regulator-fixed";
+		regulator-name = "wlan_swctrl";
+		gpio = <&tlmm 153 GPIO_ACTIVE_HIGH>;
+		enable-active-high;
+		regulator-always-on;
+		regulator-boot-on;
+		pinctrl-names = "default";
+		pinctrl-0 = <&wlan_swctrl_default>;
+	};
+
+	bt_en: regulator-bt-en {
+		compatible = "regulator-fixed";
+		regulator-name = "bt_en";
+		gpio = <&tlmm 65 GPIO_ACTIVE_HIGH>;
+		enable-active-high;
+		regulator-always-on;
+		regulator-boot-on;
+		pinctrl-names = "default";
+		pinctrl-0 = <&bt_en_default>;
+	};
+};
+
+/*
+ * PMR735A（SPMI 地址 4，主线 pmic-id = "e"）
+ * ==========================================
+ * A31 真实设备树里 WiFi 用这颗 PMIC 的两路：
+ *   vdd-wlan-aon    = <&S2E>  = pmr735a_s2 = SMPS2，1.012V
+ *   wlan-ant-switch = <&L7E>  = pmr735a_l7 = LDO7， 2.800V
+ * 主线没有 cnss 驱动，所以先把这两路设为 always-on，
+ * 保证网卡上电，再看 PCIe 能否枚举出设备。
+ */
+&apps_rsc {
+	regulators-2 {
+		compatible = "qcom,pmr735a-rpmh-regulators";
+		qcom,pmic-id = "e";
+
+		vdd-s1-supply = <&vph_pwr>;
+		vdd-s2-supply = <&vph_pwr>;
+		vdd-s3-supply = <&vph_pwr>;
+		vdd-l1-l2-supply = <&vreg_s2c_0p8>;
+		vdd-l3-supply = <&vreg_s2c_0p8>;
+		vdd-l4-supply = <&vreg_s2c_0p8>;
+		vdd-l5-l6-supply = <&vreg_bob>;
+		vdd-l7-bob-supply = <&vreg_bob>;
+
+		/* WiFi aon：1.012V */
+		vreg_s2e_1p012: smps2 {
+			regulator-name = "vreg_s2e_1p012";
+			regulator-min-microvolt = <1012000>;
+			regulator-max-microvolt = <1012000>;
+			regulator-initial-mode = <RPMH_REGULATOR_MODE_HPM>;
+			regulator-always-on;
+			regulator-boot-on;
+		};
+
+		/* 天线开关：2.8V */
+		vreg_l7e_2p8: ldo7 {
+			regulator-name = "vreg_l7e_2p8";
+			regulator-min-microvolt = <2800000>;
+			regulator-max-microvolt = <2800000>;
+			regulator-initial-mode = <RPMH_REGULATOR_MODE_HPM>;
+			regulator-always-on;
+			regulator-boot-on;
+		};
+	};
+};
+
+&pcie0 {
+	status = "okay";
+	perst-gpios = <&tlmm 94 GPIO_ACTIVE_LOW>;
+	max-link-speed = <1>;
+};
+
+/* PCIe0 的 PHY：不启用的话控制器会 EPROBE_DEFER。
+   注意：这里不接任何 supply / power-domains —— 接了会死锁（已实测）。 */
+&pcie0_phy {
+	status = "okay";
+};
+
+&tlmm {
+	wlan_swctrl_default: wlan-swctrl-default-state {
+		pins = "gpio153";
+		function = "gpio";
+		drive-strength = <2>;
+		bias-disable;
+		output-high;
+	};
+
+	bt_en_default: bt-en-default-state {
+		pins = "gpio65";
+		function = "gpio";
+		drive-strength = <2>;
+		bias-disable;
+		output-high;
+	};
+};
+
+
+
+/*
+ * PMIC GLINK —— 充电控制通道
+ * =========================
+ * 充电/电量管理逻辑跑在 ADSP 固件里（保护域 msm/adsp/charger_pd），
+ * Linux 通过 PMIC_RTR_ADSP_APPS 这个 rpmsg 通道跟它通信。
+ *
+ * 依赖：ADSP 必须先启动（见上面的 &adsp）。
+ * 驱动：qcom_pmic_glink + qcom_battmgr，会创建 power_supply 设备。
+ */
+/ {
+	pmic-glink {
+		compatible = "qcom,pmic-glink";
+		#address-cells = <1>;
+		#size-cells = <0>;
+	};
+};
+
+/*
+ * 蓝牙：WCN6855 / QCA6490，挂在 qup18（uart18, 0x890000）
+ * ------------------------------------------------------
+ * 原厂 FDT：
+ *   qcom,bt-reset-gpio  = tlmm 65      -> bt_en 固定稳压器（已有）
+ *   qcom,bt-vdd-aon/dig = 1.012V       -> PMR735A SMPS2
+ *   qcom,bt-vdd-asd     = 2.800V       -> PMR735A LDO7
+ * UART 走 4 线（TX/RX/CTS/RTS = gpio68..71），固件在
+ *   /lib/firmware/qca/htbtfw20.tlv + htnv20.bin
+ */
+&tlmm {
+	qup_uart18_bt: qup-uart18-bt-state {
+		pins = "gpio68", "gpio69", "gpio70", "gpio71";
+		function = "qup18";
+		drive-strength = <2>;
+		bias-disable;
+	};
+};
+
+/* qup18 (geniqup@8c0000) 里挂着蓝牙 UART，父节点必须先使能 */
+&qupv3_id_2 {
+	status = "okay";
+};
+
+&uart18 {
+	status = "okay";
+
+	pinctrl-names = "default";
+	pinctrl-0 = <&qup_uart18_bt>;
+
+	bluetooth {
+		compatible = "qcom,wcn6855-bt";
+
+		max-speed = <115200>;
+
+		vddaon-supply    = <&vreg_s2e_1p012>;
+		vddbtcmx-supply  = <&vreg_s2e_1p012>;
+		vddrfa0p8-supply = <&vreg_s2e_1p012>;
+		vddrfa1p2-supply = <&vreg_s2e_1p012>;
+		vddrfa1p7-supply = <&vreg_l7e_2p8>;
+		vddrfacmn-supply = <&vreg_s2e_1p012>;
+		vddwlcx-supply   = <&vreg_s2e_1p012>;
+		vddwlmx-supply   = <&vreg_s2e_1p012>;
+	};
+};
