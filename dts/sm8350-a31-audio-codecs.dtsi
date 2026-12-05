@@ -13,55 +13,28 @@
 
 / {
 	sound: sound {
-		compatible = "qcom,sm8350-sndcard";
+		compatible = "qcom,sm8250-sndcard";
 		model = "ZTE Axon 30 Pro";
 
-		audio-routing =
-			"IN1_HPHL", "HPHL_OUT",
-			"IN2_HPHR", "HPHR_OUT",
-			"AMIC1", "MIC BIAS1",
-			"AMIC2", "MIC BIAS2",
-			"AMIC3", "MIC BIAS3",
-			"AMIC4", "MIC BIAS3",
-			"AMIC5", "MIC BIAS4",
-			"TX SWR_ADC0", "ADC1_OUTPUT",
-			"TX SWR_ADC1", "ADC2_OUTPUT",
-			"TX SWR_ADC2", "ADC3_OUTPUT",
-			"TX SWR_ADC3", "ADC4_OUTPUT";
 
+		/* Front-end PCMs (q6asm): these are the ALSA playback devices. */
+		mm1-dai-link {
+			link-name = "MultiMedia1";
+			cpu {
+				sound-dai = <&q6asmdai MSM_FRONTEND_DAI_MULTIMEDIA1>;
+			};
+		};
+
+		/* DSP-driven path: the vendor ADSP firmware owns the WCD938x.
+		 * The AP only builds a card around the DSP AFE port with a stub codec.
+		 */
 		wcd-playback-dai-link {
 			link-name = "WCD Playback";
 			cpu {
 				sound-dai = <&q6afedai RX_CODEC_DMA_RX_0>;
 			};
 			codec {
-				sound-dai = <&wcd938x 0>, <&swr1 0>, <&rxmacro 0>;
-			};
-			platform {
-				sound-dai = <&q6routing>;
-			};
-		};
-
-		wcd-capture-dai-link {
-			link-name = "WCD Capture";
-			cpu {
-				sound-dai = <&q6afedai TX_CODEC_DMA_TX_3>;
-			};
-			codec {
-				sound-dai = <&wcd938x 1>, <&swr2 0>, <&txmacro 0>;
-			};
-			platform {
-				sound-dai = <&q6routing>;
-			};
-		};
-
-		va-dai-link {
-			link-name = "VA Capture";
-			cpu {
-				sound-dai = <&q6afedai VA_CODEC_DMA_TX_0>;
-			};
-			codec {
-				sound-dai = <&vamacro 0>;
+				sound-dai = <&msm_stub>;
 			};
 			platform {
 				sound-dai = <&q6routing>;
@@ -69,8 +42,15 @@
 		};
 	};
 
+	msm_stub: msm-stub-codec {
+		compatible = "qcom,msm-stub-codec";
+		#sound-dai-cells = <0>;
+		status = "okay";
+	};
+
 	wcd938x: audio-codec {
 		compatible = "qcom,wcd9380-codec";
+		status = "disabled";
 
 		pinctrl-names = "default", "sleep";
 		pinctrl-0 = <&wcd938x_reset_default>;
@@ -107,7 +87,7 @@
 };
 
 &swr1 {
-	status = "okay";
+	status = "disabled";
 
 	wcd_rx: wcd9380-rx@0,4 {
 		compatible = "sdw20217010d00";
@@ -117,7 +97,7 @@
 };
 
 &swr2 {
-	status = "okay";
+	status = "disabled";
 
 	wcd_tx: wcd9380-tx@0,3 {
 		compatible = "sdw20217010d00";
@@ -142,4 +122,20 @@
 		bias-disable;
 		output-low;
 	};
+};
+/* DSP path: the ADSP firmware owns the LPASS macros, keep the host drivers off. */
+&rxmacro {
+	status = "disabled";
+};
+
+&txmacro {
+	status = "disabled";
+};
+
+&wsamacro {
+	status = "disabled";
+};
+
+&vamacro {
+	status = "disabled";
 };

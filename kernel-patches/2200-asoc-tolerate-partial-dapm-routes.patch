@@ -1,0 +1,59 @@
+diff --git a/sound/soc/soc-core.c b/sound/soc/soc-core.c
+index b9c70268d..670d63c96 100644
+--- a/sound/soc/soc-core.c
++++ b/sound/soc/soc-core.c
+@@ -1453,7 +1453,7 @@ static int soc_probe_component(struct snd_soc_card *card,
+ 	if (component->card) {
+ 		if (component->card != card) {
+ 			dev_err(component->dev,
+-				"Trying to bind component \"%s\" to card \"%s\" but is already bound to card \"%s\"\n",
++				"A31DBG already-bound: component=\"%s\" want_card=\"%s\" have_card=\"%s\"\n",
+ 				component->name, card->name, component->card->name);
+ 			return -ENODEV;
+ 		}
+@@ -1461,8 +1461,11 @@ static int soc_probe_component(struct snd_soc_card *card,
+ 	}
+ 
+ 	ret = snd_soc_component_module_get_when_probe(component);
+-	if (ret < 0)
++	if (ret < 0) {
++		dev_err(component->dev, "A31DBG modget comp=%s ret=%d\n",
++			component->name, ret);
+ 		return ret;
++	}
+ 
+ 	component->card = card;
+ 	soc_set_name_prefix(card, component);
+@@ -1518,8 +1521,12 @@ static int soc_probe_component(struct snd_soc_card *card,
+ 	ret = snd_soc_dapm_add_routes(dapm,
+ 				      component->driver->dapm_routes,
+ 				      component->driver->num_dapm_routes);
+-	if (ret < 0)
+-		goto err_probe;
++	if (ret < 0) {
++		/* A31: tolerate partial DAPM routing (vendor-DSP port set differs) */
++		dev_warn(component->dev, "A31DBG routes comp=%s ret=%d (ignored)\n",
++			 component->name, ret);
++		ret = 0;
++	}
+ 
+ 	/* see for_each_card_components */
+ 	list_add(&component->card_list, &card->component_dev_list);
+@@ -2064,7 +2071,7 @@ static int snd_soc_bind_card(struct snd_soc_card *card)
+ 	if (ret < 0) {
+ 		if (ret != -EPROBE_DEFER) {
+ 			dev_err(card->dev,
+-				"ASoC: failed to instantiate card %d\n", ret);
++				"A31DBG soc_probe_link_components failed %d\n", ret);
+ 		}
+ 		goto probe_end;
+ 	}
+@@ -2081,7 +2088,7 @@ static int snd_soc_bind_card(struct snd_soc_card *card)
+ 	ret = soc_probe_link_dais(card);
+ 	if (ret < 0) {
+ 		dev_err(card->dev,
+-			"ASoC: failed to instantiate card %d\n", ret);
++			"A31DBG soc_probe_link_dais failed %d\n", ret);
+ 		goto probe_end;
+ 	}
+ 
