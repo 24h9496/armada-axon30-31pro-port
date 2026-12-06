@@ -1,149 +1,112 @@
-# 部署教程（DEPLOY）
+# 刷完之后要放进去的东西
 
-系统装好、能进桌面之后，按本文把 A31 的设备侧配置部署进去。
-所有文件都在 `system_files/` 里，按目录结构覆盖到根文件系统即可。
+系统能进桌面之后，把 `system_files/` 里的东西铺进根文件系统。都是我们调试时攒下来的，
+有些是修问题的，有些是让机器好用的。
 
----
-
-## 1. 文件清单
-
-```
-system_files/
-├── usr/lib/armada/devices/zte-axon30pro.conf   # 设备档案（SteamOS 风格）
-├── usr/lib/firmware/qcom/sm8350/               # ADSP/CDSP/SLPI 固件（76 个）
-├── usr/local/bin/
-│   ├── a31-usb-net.sh        # USB 网络静态地址（开机自动）
-│   ├── a31-cpu-mode          # eco/full CPU 档位
-│   ├── a31-cpu-guard         # 游戏时自动 full，空闲回 eco
-│   └── a31-touch-reset       # 面板断电/上电后重置触摸
-└── etc/
-    ├── systemd/system/
-    │   ├── a31-usb-net.service
-    │   ├── a31-cpu-guard.service
-    │   ├── a31-cpu-governor.service
-    │   └── serial-getty@ttyGS0.service
-    ├── systemd/zram-generator.conf
-    └── udev/rules.d/90-a31-touch-dpms.rules
-```
-
----
-
-## 2. 部署命令（在设备上执行）
+## 往里放
 
 ```bash
-# 1) 复制文件（保持目录结构）
 sudo cp -a system_files/usr/. /usr/
 sudo cp -a system_files/etc/. /etc/
 
-# 2) 权限
 sudo chmod +x /usr/local/bin/a31-usb-net.sh /usr/local/bin/a31-cpu-mode \
               /usr/local/bin/a31-cpu-guard /usr/local/bin/a31-touch-reset
 
-# 3) 重载服务
 sudo systemctl daemon-reload
-sudo systemctl enable --now a31-usb-net.service
-sudo systemctl enable --now a31-cpu-governor.service
+sudo systemctl enable --now a31-usb-net.service a31-cpu-governor.service
 sudo udevadm control --reload-rules
-
-# 4) 可选：游戏自动切 full 档
-sudo systemctl enable --now a31-cpu-guard.service
 ```
 
----
+游戏自动切档那个（`a31-cpu-guard`）看你要不要，要就再 `enable --now` 它。
 
-## 3. 服务说明
+## 都是干什么的
 
-| 服务 | 作用 | 备注 |
-|---|---|---|
-| `a31-usb-net.service` | 开机把 `usb0` 配成 `192.168.137.2/24` 并设默认路由 | NetworkManager 把 `usb0` 标为 unmanaged，故用脚本直配 |
-| `a31-cpu-governor.service` | 开机把所有 cpufreq policy 设为 `schedutil` | 默认 governor 是保守的 `conservative`，动画会卡 |
-| `a31-cpu-guard.service` | 10 秒轮询 Steam 游戏进程：有游戏 → `full`，退出 60 秒后 → `eco` | 不需要可不开 |
-| `serial-getty@ttyGS0.service` | USB 串口控制台（115200） | 由 initramfs 写入 |
-| `90-a31-touch-dpms.rules` | DRM 面板状态变化时重绑触摸 | 解决"用久了触摸失灵" |
-| `zram-generator.conf` | 12 GB zram swap（lzo-rle） | 内核只有 lzo/lzo-rle |
+**a31-usb-net** — NetworkManager 把 `usb0` 标成 unmanaged，所以开机得手动配地址。
+这个脚本等 `usb0` 出来，设成 `192.168.137.2/24`，默认路由指向 PC。
 
-CPU 档位手动切换：
+**a31-cpu-governor** — 默认 governor 是 conservative，动画会卡；这个开机把所有 policy 设成
+schedutil。
+
+**a31-cpu-guard** — 每 10 秒看有没有 Steam 游戏在跑：有就切 full（8 核放开），退出 60 秒后
+切回 eco（只留 cpu0-4，压 A55 频率，凉快）。
+
+**a31-cpu-mode** — 手动切档：
 
 ```bash
-sudo a31-cpu-mode eco     # 只留 cpu0-4，压 A55 频率（凉快、安静）
-sudo a31-cpu-mode full    # 8 核全开，放开上限（游戏）
-sudo a31-cpu-mode status  # 查看在线核与各簇频率
+sudo a31-cpu-mode eco      # 凉快安静
+sudo a31-cpu-mode full     # 游戏
+sudo a31-cpu-mode status   # 看在线核和频率
 ```
 
----
+**a31-touch-reset** — GT9897 在面板断电/上电（会话重启、息屏）之后就不报点了。重绑一下
+i2c 驱动就好，udev 规则会在 DRM 状态变化时自动调它。
 
-## 4. 固件
+**serial-getty@ttyGS0** — USB 串口的登录服务，115200。
 
-### 4.1 ADSP/CDSP/SLPI
+**zram** — 12G zram swap，压缩用 lzo-rle（内核只编了 lzo 系）。
 
-`system_files/usr/lib/firmware/qcom/sm8350/` 已包含从 Android 分区提取的固件
-（`adsp.*`、`cdsp.*`、`slpi.*`、`*.jsn`，共 76 个文件）。
+## 固件
 
-> 不装 ADSP 固件时：`remoteproc0` 起不来 → 电池读数、音频、部分传感器不可用。
+ADSP/CDSP/SLPI 在 `system_files/usr/lib/firmware/qcom/sm8350/` 里（从 Android 分区抠出来的，
+76 个文件）。不装的话 `remoteproc0` 起不来，电池读数、音频、部分传感器都没有。
 
-安装后确认：
+装完确认一下：
 
 ```bash
-cat /sys/class/remoteproc/remoteproc0/state   # 期望 running
+cat /sys/class/remoteproc/remoteproc0/state    # 要 running
+cat /sys/class/power_supply/battery/capacity
 ```
 
-### 4.2 WiFi BDF（可选）
-
-ath11k 需要 vendor 的 **ELF 格式** BDF（不是裸 BDF）：
+**WiFi BDF**：ath11k 要的是 vendor 的 ELF 格式 BDF，不是裸 BDF：
 
 ```bash
 sudo mkdir -p /usr/lib/firmware/ath11k/WCN6855/hw2.1
 sudo cp bdwlan.e01 /usr/lib/firmware/ath11k/WCN6855/hw2.1/board.bin
 ```
 
-（WiFi 认证目前仍不稳定，见 `docs/SUMMARY-2026-12-06.md`。）
+（WiFi 认证还是不稳，进度见 SUMMARY。）
 
-### 4.3 蓝牙固件（可选）
-
-从 Android 的 `bluetooth_a` 分区（`/dev/sde5`）提取：
+**蓝牙固件**：在 `bluetooth_a` 分区（`/dev/sde5`）里，`hpbtfw10.tlv` 加 54 段 `hpnv10.bXX`。
+每段是 1 字节类型 + 3 字节小端长度 + 载荷，按顺序把载荷拼起来就是 `hpnv10.bin`：
 
 ```bash
-sudo mkdir -p /mnt/btfw && sudo mount -o ro /dev/sde5 /mnt/btfw
-# hpbtfw10.tlv + 54 段 hpnv10.bXX -> 按 (1B 类型 + 3B LE 长度 + 载荷) 拼成 hpnv10.bin
+sudo mount -o ro /dev/sde5 /mnt/btfw
 sudo cp /mnt/btfw/image/hpbtfw10.tlv /lib/firmware/qca/
 sudo cp hpnv10.bin /lib/firmware/qca/
 ```
 
-（QCA 握手当前仍失败，见 `docs/SUMMARY-2026-12-06.md`。）
+蓝牙在 DTS 里还有三个细节：`enable-gpios = <&tlmm 65>`（原来 bt_en 是 always-on，
+芯片不断电，UART 波特率会停在上次的值，每次握手都超时）、`max-speed = 3000000`
+（115200 发不完 TLV 段，1.5M 时钟又对不上）、`local-bd-address`（控制器报全零地址，
+内核会标成 HCI_UNCONFIGURED，bluetoothd 直接看不到）。这些我们已经写进 DTS 了，
+但 QCA 握手目前还是超时，见 SUMMARY。
 
----
+## 会话
 
-## 5. 会话与 Steam
-
-- 系统默认进 **Game Mode**（gamescope + Steam Deck UI）；
-- 切桌面：`steamos-session-select plasma`；切回：`steamos-session-select gamescope`；
-- Steam 用户数据目录：`~/.local/share/Steam`；
-- ARM64 Proton：`/usr/share/steam/compatibilitytools.d/proton-cachyos-*-arm64`。
-
----
-
-## 6. 部署后验证清单
+默认进 Game Mode（gamescope + Steam Deck UI）。切桌面：
 
 ```bash
-# 网络
-ping -c1 192.168.137.1 && ip -br addr show usb0     # 期望 192.168.137.2/24
-
-# 会话
-loginctl list-sessions                              # gamescope 会话
-pgrep -x gamescope
-
-# 触摸
-libinput debug-events --show-keycodes 2>/dev/null | head -3
-
-# 电池/固件
-cat /sys/class/remoteproc/remoteproc0/state        # running
-cat /sys/class/power_supply/battery/capacity        # 电量百分比
-
-# zram
-zramctl                                             # zram0 12G
-
-# CPU
-a31-cpu-mode status
+steamos-session-select plasma
 ```
 
-全部通过 = 部署完成。
+切回来：
+
+```bash
+steamos-session-select gamescope
+```
+
+Steam 数据在 `~/.local/share/Steam`，ARM64 Proton 在
+`/usr/share/steam/compatibilitytools.d/proton-cachyos-*-arm64`。
+
+## 检查一遍
+
+```bash
+ping -c1 192.168.137.1 && ip -br addr show usb0     # 网络
+loginctl list-sessions                              # 会话
+libinput debug-events 2>/dev/null | head -3         # 触摸
+cat /sys/class/remoteproc/remoteproc0/state         # 固件
+zramctl                                             # zram
+a31-cpu-mode status                                 # CPU
+```
+
+都过了就算部署完。
