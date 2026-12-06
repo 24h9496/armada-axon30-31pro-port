@@ -1,0 +1,2 @@
+a5c42f8c560f2d1ddb6f57164f02e06aba4970c8d18801c3a86144e1c10a0a50  armada-boot-a31-nosusp.img
+9a3343b275ba9f54e0cf50f38f5caae48f80c59622520731651ab0fb04d50829  armada-boot-a31-nousbhang.img

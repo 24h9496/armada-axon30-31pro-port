@@ -1,0 +1,59 @@
+#!/bin/bash
+# A31 CPU power profiles.
+#   eco  : keep cpu0-4 only, cap the A55 cluster (cool + quiet while in the UI)
+#   full : all 8 cores online, caps lifted (games / heavy work)
+#   status: print online CPUs and current caps
+# The big/little OPP points are read from the cpufreq policies so the script
+# adapts if the kernel OPP table changes.
+
+set -e
+cpu=/sys/devices/system/cpu
+policy=/sys/devices/system/cpu/cpufreq
+ECO_LITTLE_CAP=902400
+FULL_LITTLE_CAP=1804800
+FULL_BIG_CAP=2841600
+
+set_cap() {
+    [ -w "$1/scaling_max_freq" ] && echo "$2" > "$1/scaling_max_freq" 2>/dev/null || true
+}
+
+case "${1:-status}" in
+  eco)
+    for c in 5 6 7; do [ -w "$cpu/cpu$c/online" ] && echo 0 > "$cpu/cpu$c/online" 2>/dev/null || true; done
+    for p in "$policy"/policy*; do
+        [ -e "$p" ] || continue
+        case "$(cat "$p/related_cpus" 2>/dev/null)" in
+            *" 4"|"4 ") set_cap "$p" "$ECO_LITTLE_CAP" ;;
+            *" 7"|"7 ") : ;;
+            *) : ;;
+        esac
+    done
+    # little cluster is the policy that owns cpu4; big cluster owns cpu7
+    for p in "$policy"/policy*; do
+        [ -e "$p" ] || continue
+        case "$(cat "$p/related_cpus" 2>/dev/null | tr ' ' '\n' | sort -n | tr '\n' ' ')" in
+            *"4 "*) set_cap "$p" "$ECO_LITTLE_CAP" ;;
+            *"7 "*) set_cap "$p" "$ECO_LITTLE_CAP" ;;
+        esac
+    done
+    echo "eco: online=$(cat "$cpu/online" 2>/dev/null), caps: $(for p in "$policy"/policy*; do [ -e "$p" ] && echo -n "$(cat "$p/scaling_max_freq" 2>/dev/null) "; done)"
+    ;;
+  full)
+    for c in 5 6 7; do [ -w "$cpu/cpu$c/online" ] && echo 1 > "$cpu/cpu$c/online" 2>/dev/null || true; done
+    for p in "$policy"/policy*; do
+        [ -e "$p" ] || continue
+        case "$(cat "$p/related_cpus" 2>/dev/null | tr ' ' '\n' | sort -n | tr '\n' ' ')" in
+            *"7 "*) set_cap "$p" "$FULL_BIG_CAP" ;;
+            *"4 "*) set_cap "$p" "$FULL_LITTLE_CAP" ;;
+        esac
+    done
+    echo "full: online=$(cat "$cpu/online" 2>/dev/null), caps: $(for p in "$policy"/policy*; do [ -e "$p" ] && echo -n "$(cat "$p/scaling_max_freq" 2>/dev/null) "; done)"
+    ;;
+  status|*)
+    echo "online: $(cat "$cpu/online" 2>/dev/null)"
+    for p in "$policy"/policy*; do
+        [ -e "$p" ] || continue
+        echo "$(basename "$p"): cpus=$(cat "$p/related_cpus" 2>/dev/null) cur=$(cat "$p/scaling_cur_freq" 2>/dev/null) max=$(cat "$p/scaling_max_freq" 2>/dev/null)"
+    done
+    ;;
+esac

@@ -1,0 +1,12 @@
+[Unit]
+Description=A31 CPU guard (eco when idle, full while gaming)
+After=multi-user.target
+
+[Service]
+Type=simple
+ExecStart=/usr/local/bin/a31-cpu-guard
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

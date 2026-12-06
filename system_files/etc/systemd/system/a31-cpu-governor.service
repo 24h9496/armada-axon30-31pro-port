@@ -1,0 +1,13 @@
+[Unit]
+Description=A31 force schedutil CPU governor
+Before=sysinit.target
+DefaultDependencies=no
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/bin/sh -c 'for p in /sys/devices/system/cpu/cpufreq/policy*; do echo schedutil > "$p/scaling_governor" 2>/dev/null || true; done'
+ExecStart=/bin/sh -c 'grep -q "\\bps\\b" /proc/cmdline || true'
+
+[Install]
+WantedBy=sysinit.target

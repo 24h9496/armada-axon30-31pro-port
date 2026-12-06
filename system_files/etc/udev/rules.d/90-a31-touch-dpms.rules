@@ -1,0 +1,2 @@
+# A31: reset the GT9897 touch controller when the panel is powered down/up.
+ACTION=="change", KERNEL=="card0-DSI-1", SUBSYSTEM=="drm", RUN+="/usr/local/bin/a31-touch-reset"

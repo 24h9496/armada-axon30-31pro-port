@@ -1,0 +1,13 @@
+[Unit]
+Description=Serial Console ttyGS0
+After=dev-ttyGS0.device
+BindsTo=dev-ttyGS0.device
+
+[Service]
+ExecStart=-/usr/sbin/agetty --keep-baud 115200,38400,9600 ttyGS0 vt102
+Type=idle
+Restart=on-failure
+RestartSec=3
+
+[Install]
+WantedBy=getty.target

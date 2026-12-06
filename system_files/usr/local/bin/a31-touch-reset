@@ -1,0 +1,13 @@
+#!/bin/bash
+# A31: GT9897 stops reporting after the panel powers down/up (session restart,
+# DRM modeset, screen blank). Rebinding the i2c driver restores it.
+BUS="$(for d in /sys/bus/i2c/devices/*-005d; do echo "$d"; break; done)"
+[ -n "$BUS" ] || exit 0
+DRV="$(basename "$(readlink -f "$BUS/driver" 2>/dev/null)")"
+[ -n "$DRV" ] || DRV="goodix-berlin-i2c"
+if [ -e "$BUS/driver/unbind" ]; then
+    echo "$(basename "$BUS")" > "$BUS/driver/unbind" 2>/dev/null || true
+    sleep 1
+    echo "$(basename "$BUS")" > "/sys/bus/i2c/drivers/$DRV/bind" 2>/dev/null || true
+fi
+exit 0

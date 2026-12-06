@@ -1,133 +1,95 @@
 # Armada → ZTE Axon 30 Pro（SM8350 / P875A02）
 
-把 Armada（ARM64 SteamOS 风格系统，内核 7.2.6）移植到 ZTE Axon 30 Pro 的完整移植包。
-包含可复现的补丁、设备档案、固件与文档。**没有刷机**，所有结论来自只读取证与本地构建。
+把 **Armada**（ARM64 SteamOS 风格游戏系统）移植到 **ZTE Axon 30 Pro / 31 Pro**
+（同一主板，SM8350 "lahaina"）的完整包：可复现的构建、安装、部署教程 + 可分发的文件。
 
-> 详细取证过程与决策依据见 [PORT-NOTES.md](PORT-NOTES.md)。
-> 构建实测结果见 [BUILD-RESULTS.md](BUILD-RESULTS.md)。
+> Axon 30 Pro 与 31 Pro 共用主板，本移植对两者通用。
 
----
+## 教程
 
-## 一分钟理解
+| 文档 | 内容 |
+|---|---|
+| [docs/BUILD.md](docs/BUILD.md) | 从源码构建内核、设备树、initramfs、boot 镜像 |
+| [docs/INSTALL.md](docs/INSTALL.md) | 分区、刷机、槽位、救援（含干净安装流程） |
+| [docs/DEPLOY.md](docs/DEPLOY.md) | 设备侧部署：服务、脚本、固件、会话 |
+| [docs/SUMMARY-2026-12-06.md](docs/SUMMARY-2026-12-06.md) | 当前状态：已验证能力、未完成项、技术结论 |
+| [PORT-NOTES.md](PORT-NOTES.md) | 技术报告：取证、决策、风险 |
+| [BUILD-RESULTS.md](BUILD-RESULTS.md) | 构建与校验实测记录 |
 
-Armada 的整机镜像本来不是给手机用的。这台手机有两个硬约束：
+## 快速开始（三步）
 
-1. **stock ABL 只喂 Android downstream 设备树** —— 主线内核拿到那棵树等于没有显示驱动。
-   解决：沿用本机已经跑通的「内建 DTB」机制，但**按机型门控**，不影响 Armada 其它 27 台设备。
-2. **stock ABL 只认 Android boot image v3** —— Armada 默认是给 ROCKNIX ABL 的 v0，
-   而且它的加载地址 `0x10000000` 在 SM8350 的 DDR（`0x80000000` 起）之外。
-   解决：改 v3 头 + 不追加 DTB。
+```bash
+# 1. 安装干净的 Armada（官方发布包：P875A02-Armada/）
+fastboot flash boot_b boot.img
+gzip -dc rootfs.img.gz > rootfs.img && fastboot flash userdata rootfs.img
+fastboot reboot
 
-其余就是常规移植：面板驱动、SM8350 时钟/pinctrl 配置、设备档案、ADSP 固件。
+# 2. 刷入本移植的最新 boot 镜像（含无 USB 启动修复）
+fastboot flash boot_b dist/armada-boot-a31-nousbhang.img
 
----
+# 3. 启动后按 docs/DEPLOY.md 部署设备文件（system_files/）
+```
 
 ## 目录
 
 ```
 armada-axon30pro-port/
-├── apply.py                     ← 一键应用（幂等）
-├── PORT-NOTES.md                ← 技术报告：取证、决策、风险、安装方案
-├── BUILD-RESULTS.md             ← 构建与校验实测
-├── kernel-src/                  ← 面板驱动源码（补丁的源）
-│   ├── arch/arm64/kernel/a31-builtin-dtb.S
-│   └── drivers/gpu/drm/panel/panel-zte-rm692e1{,-cmds.h,-seq.h}
-├── kernel-patches/              ← 生成好的内核补丁
-│   ├── 2100-drm-panel-add-zte-rm692e1.patch
-│   └── 2101-arm64-builtin-dtb-for-downstream-abl.patch
-├── dts/                         ← 板级设备树
-│   ├── sm8350-zte-axon30pro.dts
-│   └── sm8350-a31-audio{,-codecs}.dtsi
-├── config/sm8350.config.fragment ← 内核配置片段
-├── files/packages/…             ← steamos-manager 的 sm8350.toml
-├── system_files/…               ← 设备档案 + 固件（76 个：adsp + cdsp + slpi + battmgr.jsn，42.5 MB）
-└── tools/
-    ├── gen-kernel-patches.py    ← 从源码重新生成两个内核补丁
-    └── make-dts.py              ← 从 7.3.0 的 bring-up DTS 重新生成板级 DTS
+├── docs/                     教程（BUILD / INSTALL / DEPLOY / SUMMARY）
+├── dist/                     可分发 boot 镜像 + SHA256
+├── initrd/                   initramfs 的 /init 与构建脚本
+├── kernel-src/               面板驱动、stub codec、vendor SWR 驱动（移植参考）
+├── kernel-patches/           内核补丁（2100~2102、2200）
+├── dts/                      板级设备树（sm8350-zte-*）
+├── config/                   内核配置片段
+├── files/packages/…          steamos-manager 设备描述
+├── system_files/             设备档案、固件、脚本、systemd 服务
+├── tools/                    mkbootimg_v3.py 等构建/校验工具
+└── apply.py                  一键应用（幂等）
 ```
 
----
-
-## 应用
+## 应用移植补丁
 
 ```bash
-git clone <armada-main>            # 或直接用本机已有副本
 python3 armada-axon30pro-port/apply.py <armada-main> armada-axon30pro-port
 ```
 
 输出会列出每一项改动；重复执行不会二次修改（幂等）。
 
-### 内核补丁的生成基线
+## 当前已验证能力
 
-两个内核补丁是**在「7.2.6 + Armada 既有 315 个补丁」的树上**生成的，不是对着原始内核生成的 ——
-因为 Armada 自己的面板补丁早就改过 `drivers/gpu/drm/panel/Kconfig` 与 `Makefile`。
-重新生成：
-
-```bash
-# 1. 造基线树
-mkdir base && tar -xf linux-7.2.6.tar.xz -C base --strip-components=1
-cd base && while read -r p; do case "$p" in 2100-*|2101-*) continue;; esac;
-  [ -f "$PATCHDIR/$p" ] && patch -p1 -F0 --forward -s < "$PATCHDIR/$p"; done < series
-
-# 2. 生成
-python3 armada-axon30pro-port/tools/gen-kernel-patches.py \
-        armada-axon30pro-port ./base <armada-main>/packages/kernel/patches
-```
-
----
-
-## 构建内核
-
-```bash
-cd <armada-main>/packages/kernel
-WORK_DIR=/path/to/kernel-build OUT_DIR=$PWD/out bash scripts/build-kernel.sh
-```
-
-产出 `out/armada-kernel-7.2.6.tar.zst`（+ `.sha256`），内部布局：
-
-```
-lib/modules/7.2.6/vmlinuz
-lib/modules/7.2.6/dtb/qcom/*.dtb        ← 含 sm8350-zte-axon30pro.dtb
-lib/modules/7.2.6/kernel/…
-```
-
-x86_64 上需要 `aarch64-linux-gnu-gcc`；脚本会自动交叉编译。
-
-> 注意：脚本里把 `make Image dtbs modules` 改成了 `make dtbs Image modules`。
-> 因为 `a31-builtin-dtb.S` 用 `.incbin` 引用编译好的 DTB，DTB 必须先存在。
-
----
-
-## 产出 boot 镜像
-
-```bash
-bash <this-dir>/tools/build-bootimg.sh
-```
-
-用本次构建的 `Image` + 发布镜像里的 `initramfs-7.2.6.img` 与 BLS cmdline，
-打成 v3 头（4096 页、不追加 DTB）的 `boot_b.img`，补齐到分区大小 96 MB。
-
----
+| 子系统 | 状态 |
+|---|---|
+| 显示（RM692E1 1080×2400） | ✅ |
+| 触摸（GT9897，含面板断电恢复） | ✅ |
+| GPU（Adreno 660，840 MHz） | ✅ |
+| Game Mode / KDE 双会话 | ✅ |
+| Steam + ARM64 Proton（cachyos 11） | ✅ |
+| USB 网络（NCM + PC ICS 上网） | ✅ |
+| USB 串口控制台 | ✅ |
+| zram 12G / 8 核调度 | ✅ |
+| 音频（内置扬声器/耳机） | ❌ DSP 路径卡在 vendor AFE 参数（见 SUMMARY） |
+| WiFi | ⚠️ BDF 已修，认证超时 |
+| 蓝牙音频 | ⚠️ QCA 握手超时 |
+| 视频硬解 / 相机 | ❌ 缺固件/驱动 |
 
 ## 关键事实速查
 
 | 项 | 值 |
 |---|---|
-| SoC / msm-id | SM8350 / Lahaina，`0x19f`（415） |
-| board-id | `0x5`（由 stock ABL 选中的 DTBO 反推） |
+| SoC / msm-id | SM8350 Lahaina，`0x19f` |
 | 板级 compatible | `zte,p875a02` |
 | 面板 | Visionox RM692E1，1080×2400，4-lane DSI，command mode + DSC |
-| 触摸 | Goodix GT9897（i2c-gpio），Armada 已有 goodix DT 覆盖补丁 |
-| 屏幕方向 | `right`（竖屏面板，横屏使用） |
-| GPU | Adreno 660，OPP 上限 840 MHz |
-| 启动分区 | `boot_b`（96 MB，Android boot image v3） |
-| 设备树来源 | 内核内建（`CONFIG_ARM64_A31_BUILTIN_DTB`），按 `qcom,lahaina` 门控 |
-| 回滚 | `fastboot flash boot_b fastboot-restore-20261127/boot_b.img` |
+| 触摸 | Goodix GT9897（i2c） |
+| GPU | Adreno 660，OPP 单档 840 MHz |
+| 引导 | Android bootimg **v3**；`fastboot boot` 不可用，只能 flash |
+| 设备树 | 内核内建（`CONFIG_ARM64_A31_BUILTIN_DTB`） |
+| 根文件系统 | ext4，官方流程在 `userdata`（sda12） |
+| USB | USB2 HS（QMP USB3 未调通，勿开） |
+| 救援 | `fastboot flash boot_b dist/armada-boot-a31-nosusp.img` |
 
----
+## 铁律
 
-## 还没有的（都有证据，不是猜的）
-
-声音、视频硬解（7.2.6 无 iris 节点）、WiFi（缺 WCN6855 hw2.1 固件 + per-unit 校准）、相机（无 camcc）。
-`modem` 是**刻意关掉**的（83 MB 固件、无蜂窝场景），要用时开 `&mpss` 即可。
-明细与补法见 PORT-NOTES.md 第七节。
+1. **绝不刷 `abl_a/abl_b`（sde8/sde34）与 `xbl_a/b`**；
+2. 刷机前确认有可回滚镜像；
+3. 改 DTS 后必须 `rm -f arch/arm64/kernel/a31-builtin-dtb.o` 再编 `Image.gz`；
+4. 串口控制台：USB ACM（115200，`armada`/`armada`）。

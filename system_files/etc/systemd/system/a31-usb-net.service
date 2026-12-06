@@ -1,0 +1,12 @@
+[Unit]
+Description=A31 USB network (NCM static IP)
+After=NetworkManager.service
+Wants=NetworkManager.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/a31-usb-net.sh
+RemainAfterExit=yes
+
+[Install]
+WantedBy=multi-user.target

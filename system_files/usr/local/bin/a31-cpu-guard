@@ -1,0 +1,26 @@
+#!/bin/bash
+# A31 CPU guard: switch to the "eco" profile while no game process runs,
+# restore "full" while a Steam game is active. Polling keeps it independent of
+# Steam's own hooks (works for non-Steam shortcuts too).
+MODE=/usr/local/bin/a31-cpu-mode
+ACTIVE=0
+GRACE=0
+
+while true; do
+    if pgrep -f 'steamapps[/\\]common' >/dev/null 2>&1; then
+        if [ "$ACTIVE" -eq 0 ]; then
+            "$MODE" full >/dev/null 2>&1
+            ACTIVE=1
+            GRACE=60
+        fi
+    else
+        if [ "$ACTIVE" -eq 1 ]; then
+            GRACE=$((GRACE - 10))
+            if [ "$GRACE" -le 0 ]; then
+                "$MODE" eco >/dev/null 2>&1
+                ACTIVE=0
+            fi
+        fi
+    fi
+    sleep 10
+done

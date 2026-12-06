@@ -1,0 +1,156 @@
+#!/bin/busybox sh
+/bin/busybox --install -s /bin
+
+mount -t proc    proc    /proc
+mount -t sysfs   sysfs   /sys
+mount -t devtmpfs devtmpfs /dev
+mkdir -p /dev/pts /dev/shm
+mount -t devpts devpts /dev/pts 2>/dev/null
+mount -t tmpfs tmpfs /dev/shm 2>/dev/null
+
+# ---------- USB: ACM + NCM ----------
+mount -t configfs none /sys/kernel/config 2>/dev/null
+G=/sys/kernel/config/usb_gadget/g1
+mkdir -p $G 2>/dev/null
+echo 0x1d6b > $G/idVendor 2>/dev/null
+echo 0x0104 > $G/idProduct 2>/dev/null
+echo 0x0100 > $G/bcdDevice 2>/dev/null
+echo 0x0200 > $G/bcdUSB 2>/dev/null
+mkdir -p $G/strings/0x409 2>/dev/null
+echo "ZTE"     > $G/strings/0x409/manufacturer 2>/dev/null
+echo "Axon31"  > $G/strings/0x409/product 2>/dev/null
+echo "A31BOOT" > $G/strings/0x409/serialnumber 2>/dev/null
+mkdir -p $G/configs/c.1/strings/0x409 2>/dev/null
+echo "ACM+NCM" > $G/configs/c.1/strings/0x409/configuration 2>/dev/null
+echo 250 > $G/configs/c.1/MaxPower 2>/dev/null
+mkdir -p $G/functions/acm.usb0 2>/dev/null
+ln -sf $G/functions/acm.usb0 $G/configs/c.1/ 2>/dev/null
+mkdir -p $G/functions/ncm.usb0 2>/dev/null
+echo "02:00:00:00:00:01" > $G/functions/ncm.usb0/dev_addr 2>/dev/null
+echo "02:00:00:00:00:02" > $G/functions/ncm.usb0/host_addr 2>/dev/null
+ln -sf $G/functions/ncm.usb0 $G/configs/c.1/ 2>/dev/null
+[ -w /sys/class/usb_role/a600000.ssusb-role-switch/role ] && \
+    echo device > /sys/class/usb_role/a600000.ssusb-role-switch/role
+UDC=$(ls /sys/class/udc 2>/dev/null | head -1)
+[ -n "$UDC" ] && echo "$UDC" > $G/UDC 2>/dev/null
+
+n=0
+while [ ! -e /sys/class/net/usb0 ] && [ $n -lt 20 ]; do n=$((n+1)); sleep 1; done
+for i in /sys/class/net/usb*; do
+    [ -e "$i" ] || continue
+    IF=$(basename "$i")
+    ifconfig "$IF" up 2>/dev/null
+    ifconfig "$IF" 169.254.42.1 netmask 255.255.0.0 2>/dev/null
+done
+
+# A31_NOUSB: only redirect stdio to the gadget serial when a host is actually
+# connected.  Without a host the ACM write path can block, which stalls the
+# boot before switch_root and makes the bootloader fall back to Android.
+n=0
+while [ ! -c /dev/ttyGS0 ] && [ $n -lt 20 ]; do n=$((n+1)); sleep 1; done
+UDC_STATE=""
+for s in /sys/class/udc/*/state; do
+    [ -e "$s" ] || continue
+    UDC_STATE=$(cat "$s" 2>/dev/null)
+    break
+done
+echo "A31: udc state=$UDC_STATE" > /dev/kmsg 2>/dev/null
+if [ -c /dev/ttyGS0 ] && [ "$UDC_STATE" = "configured" ]; then
+    exec 3<>/dev/ttyGS0 && exec <&3 >&3 2>&1
+else
+    echo "A31: no USB host, keeping console on /dev/console" > /dev/kmsg 2>/dev/null
+fi
+
+echo ""
+echo "############ A31 BOOT ARMADA ############"
+echo "ifaces: $(ls /sys/class/net 2>/dev/null | tr '\n' ' ')"
+
+n=0
+while [ ! -b /dev/sda13 ] && [ ! -b /dev/sda12 ] && [ $n -lt 30 ]; do sleep 1; n=$((n+1)); done
+
+msg() { echo "A31-MERGE: $*" > /dev/kmsg 2>/dev/null || true; }
+R=/repart
+if [ -b /dev/sda13 ] && [ -b /dev/sda14 ]; then
+    st13=$(LD_LIBRARY_PATH=$R/usr/lib64 $R/usr/bin/sgdisk -p /dev/sda 2>/dev/null | awk '$1=="13"{print $2}')
+    if [ "$st13" = "17609512" ]; then
+        msg "merge start"
+        LD_LIBRARY_PATH=$R/usr/lib64 $R/usr/bin/sgdisk --delete=14 /dev/sda >/dev/null 2>&1; msg "del14 rc=$?"
+        LD_LIBRARY_PATH=$R/usr/lib64 $R/usr/bin/sgdisk --delete=13 /dev/sda >/dev/null 2>&1; msg "del13 rc=$?"
+        LD_LIBRARY_PATH=$R/usr/lib64 $R/usr/bin/sgdisk --new=13:6075176:30572538 --typecode=13:8300 --change-name=13:armada /dev/sda >/dev/null 2>&1; msg "new13 rc=$?"
+        blockdev --rereadpt /dev/sda 2>/dev/null
+        n=0; while [ ! -b /dev/sda13 ] && [ $n -lt 10 ]; do sleep 1; n=$((n+1)); done
+        msg "sda13 present=$([ -b /dev/sda13 ] && echo yes || echo no)"
+    fi
+fi
+mkdir -p /mnt
+ROOTDEV=""
+for d in /dev/sda13 /dev/sda12; do
+    [ -b "$d" ] || continue
+    if mount -t ext4 -o rw "$d" /mnt 2>/dev/null; then
+        ROOTDEV="$d"
+        break
+    fi
+done
+if [ -z "$ROOTDEV" ]; then
+    echo "!! mount ext4 failed (no ARMADA partition on sda12/sda13)"
+    setsid sh -c 'while true; do /bin/sh -i </dev/ttyGS0 >/dev/ttyGS0 2>&1; sleep 1; done' &
+    while true; do sleep 3600; done
+fi
+echo "mounted /mnt from $ROOTDEV"
+if [ -d /repart/adsp ]; then
+    mkdir -p /mnt/usr/lib/firmware/qcom/sm8350
+    cp /repart/adsp/* /mnt/usr/lib/firmware/qcom/sm8350/
+    echo "installed adsp firmware"
+fi
+if [ -f /repart/bdwlan.e01 ]; then
+    mkdir -p /mnt/usr/lib/firmware/ath11k/WCN6855/hw2.1
+    cp /repart/bdwlan.e01 /mnt/usr/lib/firmware/ath11k/WCN6855/hw2.1/board.bin
+    rm -f "/mnt/usr/lib/firmware/ath11k/WCN6855/hw2.1/cal-pci-0000:01:00.0.bin" /mnt/usr/lib/firmware/ath11k/WCN6855/hw2.1/cal.bin
+    echo "installed vendor ELF BDF"
+fi
+mkdir -p /mnt/usr/local/bin /mnt/usr/lib/systemd/system-sleep
+[ -f /repart/a31-usb-recreate.sh ] && { cp /repart/a31-usb-recreate.sh /mnt/usr/local/bin/; chmod +x /mnt/usr/local/bin/a31-usb-recreate.sh; }
+[ -f /repart/wlan-up.sh ] && { cp /repart/wlan-up.sh /mnt/usr/local/bin/a31-pcie-wlan-up.sh; chmod +x /mnt/usr/local/bin/a31-pcie-wlan-up.sh; }
+[ -f /repart/sleep-hook.sh ] && { cp /repart/sleep-hook.sh /mnt/usr/lib/systemd/system-sleep/a31-usb-recreate.sh; chmod +x /mnt/usr/lib/systemd/system-sleep/a31-usb-recreate.sh; }
+mkdir -p /mnt/etc/systemd/system/multi-user.target.wants
+rm -f /mnt/etc/systemd/system/multi-user.target.wants/a31-pcie-wlan.service
+echo "top: $(ls /mnt | tr '\n' ' ')"
+
+if [ ! -x /mnt/usr/lib/systemd/systemd ]; then
+    echo "!! no systemd in the tree"
+    umount /mnt
+    setsid sh -c 'while true; do /bin/sh -i </dev/ttyGS0 >/dev/ttyGS0 2>&1; sleep 1; done' &
+    while true; do sleep 3600; done
+fi
+
+# 让我们能从串口看日志
+mkdir -p /mnt/etc/armada
+touch /mnt/etc/armada/splash-disabled
+# A31: stop the boot-time rtcwake service and the resume hook that were
+# wedging the USB gadget / serial console
+if [ -e /mnt/usr/lib/systemd/system-sleep/a31-usb-resume.sh ]; then
+    mv /mnt/usr/lib/systemd/system-sleep/a31-usb-resume.sh \
+       /mnt/usr/lib/systemd/system-sleep/a31-usb-resume.sh.disabled
+fi
+mkdir -p /mnt/etc/systemd/system/getty.target.wants
+printf '%s\n' \
+ '[Unit]' 'Description=Serial Console ttyGS0' 'After=dev-ttyGS0.device' 'BindsTo=dev-ttyGS0.device' \
+ '[Service]' 'ExecStart=-/usr/sbin/agetty --keep-baud 115200,38400,9600 ttyGS0 vt102' \
+ 'Type=idle' 'Restart=on-failure' 'RestartSec=3' \
+ '[Install]' 'WantedBy=getty.target' \
+ > /mnt/etc/systemd/system/serial-getty@ttyGS0.service
+ln -sf /etc/systemd/system/serial-getty@ttyGS0.service \
+       /mnt/etc/systemd/system/getty.target.wants/serial-getty@ttyGS0.service 2>/dev/null
+
+mkdir -p /mnt/dev /mnt/proc /mnt/sys /mnt/run /mnt/tmp
+mount --move /dev  /mnt/dev  2>/dev/null && echo "dev moved"
+mount --move /proc /mnt/proc 2>/dev/null
+mount --move /sys  /mnt/sys  2>/dev/null
+mount -t tmpfs tmpfs /mnt/run 2>/dev/null
+mount -t tmpfs tmpfs /mnt/tmp 2>/dev/null
+
+echo "SWITCHING ROOT -> Armada (device kernel 7.2.6 for P875A02)"
+exec switch_root /mnt /usr/lib/systemd/systemd
+echo "!! switch_root returned"
+setsid sh -c 'while true; do /bin/sh -i </dev/ttyGS0 >/dev/ttyGS0 2>&1; sleep 1; done' &
+while true; do sleep 3600; done
