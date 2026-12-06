@@ -61,3 +61,9 @@ Proton、USB 网络、USB 串口控制台、zram。音频还没出声——DSP �
   不然镜像里还是旧 DTB。
 - USB3 别开（QMP PHY 在主线还没通，开了整机没 USB）。GPU 降频的两档 OPP 会开机挂起，
   保持单档 840MHz。
+
+## 许可
+
+文档、脚本、DTS、工具是我们自己写的，MIT。`kernel-src/sound/soc/qcom/a31vendor/` 是从
+Qualcomm vendor 树拷过来做移植参考的，保持它原来的许可（GPL-2.0），不跟着 MIT 走。
+仓库里没有分发任何专有固件，怎么从自己的机器上提取写在 `docs/DEPLOY.md` 里。详见 `LICENSE`。
